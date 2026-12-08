@@ -135,10 +135,14 @@ class App(tk.Tk):
         self.player = None
         self.cancelled = False
         self.missing_words = {}
+        self.text_only = False
         self.home =self.build_home(regex, exclude_propers, allow_duplicates, buffer, limit)
         self.word_screen = self.build_word_screen()
         self.home.pack(fill="both", expand=True)
-        self.bind("<space>", lambda e: self.hotkey(self.play_button) or self.hotkey(self.run_button))
+        self.bind("<space>", lambda e: self.hotkey(self.play_button))
+        # enter runs the search from the home screen, even while typing in a field
+        self.bind("<Return>", lambda e: self.enter_run())
+        self.bind("<KP_Enter>", lambda e: self.enter_run())
         self.bind("<Tab>", lambda e: self.hotkey(self.next_button))
         self.bind("<Shift-Tab>", lambda e: self.hotkey(self.prev_button))
         self.bind("<ISO_Left_Tab>", lambda e: self.hotkey(self.prev_button))
@@ -147,33 +151,36 @@ class App(tk.Tk):
     def build_home(self, regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int) -> tk.Frame:
         frame = tk.Frame(self, padx=20, pady=20)
         self.regex_var = tk.StringVar(value=regex)
-        self.propers_var = tk.BooleanVar(value=exclude_propers)
+        self.include_propers_var = tk.BooleanVar(value=not exclude_propers)
         self.duplicates_var = tk.BooleanVar(value=allow_duplicates)
+        self.text_only_var = tk.BooleanVar(value=False)
         self.buffer_var = tk.StringVar(value=str(buffer))
         self.limit_var = tk.StringVar(value=str(limit))
         tk.Label(frame, text="Regex").grid(row=0, column=0, sticky="w")
         tk.Entry(frame, textvariable=self.regex_var, width=30).grid(row=0, column=1, pady=5)
-        tk.Label(frame, text="Exclude proper nouns").grid(row=1, column=0, sticky="w")
-        tk.Checkbutton(frame, variable=self.propers_var, takefocus=0).grid(row=1, column=1, sticky="w", pady=5)
-        tk.Label(frame, text="Allow duplicates").grid(row=2, column=0, sticky="w")
-        tk.Checkbutton(frame, variable=self.duplicates_var, takefocus=0).grid(row=2, column=1, sticky="w", pady=5)
-        tk.Label(frame, text="Buffer (seconds)").grid(row=3, column=0, sticky="w")
-        tk.Entry(frame, textvariable=self.buffer_var, width=30).grid(row=3, column=1, pady=5)
-        tk.Label(frame, text="Max matches").grid(row=4, column=0, sticky="w")
-        tk.Entry(frame, textvariable=self.limit_var, width=30).grid(row=4, column=1, pady=5)
-        # clicking outside the fields takes focus out of them, so space can run
+        tk.Label(frame, text="Buffer (seconds)").grid(row=1, column=0, sticky="w")
+        tk.Entry(frame, textvariable=self.buffer_var, width=30).grid(row=1, column=1, pady=5)
+        tk.Label(frame, text="Max matches").grid(row=2, column=0, sticky="w")
+        tk.Entry(frame, textvariable=self.limit_var, width=30).grid(row=2, column=1, pady=5)
+        tk.Label(frame, text="Include proper nouns").grid(row=3, column=0, sticky="w")
+        tk.Checkbutton(frame, variable=self.include_propers_var, takefocus=0).grid(row=3, column=1, sticky="w", pady=5)
+        tk.Label(frame, text="Include duplicates").grid(row=4, column=0, sticky="w")
+        tk.Checkbutton(frame, variable=self.duplicates_var, takefocus=0).grid(row=4, column=1, sticky="w", pady=5)
+        tk.Label(frame, text="Text only").grid(row=5, column=0, sticky="w")
+        tk.Checkbutton(frame, variable=self.text_only_var, takefocus=0).grid(row=5, column=1, sticky="w", pady=5)
+        # clicking outside the fields takes focus out of them
         frame.bind("<Button-1>", lambda e: frame.focus_set())
         buttons = tk.Frame(frame)
-        buttons.grid(row=5, column=0, columnspan=2, pady=15)
+        buttons.grid(row=6, column=0, columnspan=2, pady=15)
         self.run_button = tk.Button(buttons, text="Run", command=self.run)
         self.run_button.pack(side="left")
         self.cancel_button = tk.Button(buttons, text="Cancel", command=self.cancel, state="disabled")
         self.cancel_button.pack(side="left", padx=5)
         self.progress = ttk.Progressbar(frame, length=300)
-        self.progress.grid(row=6, column=0, columnspan=2)
+        self.progress.grid(row=7, column=0, columnspan=2)
         self.progress.grid_remove()
         self.status_label = tk.Label(frame)
-        self.status_label.grid(row=7, column=0, columnspan=2)
+        self.status_label.grid(row=8, column=0, columnspan=2)
         return frame
 
     def build_word_screen(self) -> tk.Frame:
@@ -186,6 +193,19 @@ class App(tk.Tk):
         self.next_button.pack(side="left", padx=5)
         self.finish_button = tk.Button(nav, text="Finish", command=self.finish)
         self.finish_button.pack(side="right")
+        self.copy_button = tk.Button(nav, text="Copy", command=self.copy_list)
+
+        # first screen, listing every found word, one per line
+        self.list_content = tk.Frame(frame)
+        tk.Label(self.list_content, text="List of Found Words",
+                 font=font.Font(size=13, weight="bold")).pack(pady=(0, 10))
+        list_box = tk.Frame(self.list_content)
+        list_box.pack(fill="both", expand=True, pady=(0, 10))
+        scrollbar = tk.Scrollbar(list_box)
+        scrollbar.pack(side="right", fill="y")
+        self.list_text = tk.Text(list_box, wrap="none", height=8, takefocus=0, yscrollcommand=scrollbar.set)
+        self.list_text.pack(side="left", fill="both", expand=True)
+        scrollbar.config(command=self.list_text.yview)
 
         self.word_content = tk.Frame(frame)
         word_row = tk.Frame(self.word_content)
@@ -236,11 +256,15 @@ class App(tk.Tk):
         self.cancel_button.config(state="normal")
         self.config(cursor="watch")
         self.status_label.config(text="Searching...")
-        self.found_words = find_words(regex, self.propers_var.get(), self.duplicates_var.get(), limit, self.poll_cancel)
+        exclude_propers = not self.include_propers_var.get()
+        self.found_words = find_words(regex, exclude_propers, self.duplicates_var.get(), limit, self.poll_cancel)
         if not self.cancelled:
-            self.missing_words = find_missing_chapter_words(regex, self.propers_var.get(), self.duplicates_var.get(), self.found_words)
+            self.missing_words = find_missing_chapter_words(regex, exclude_propers, self.duplicates_var.get(), self.found_words)
         self.config(cursor="")
-        if self.found_words and not self.cancelled:
+        # in text only mode no audio is cut, so every word has no clip and play stays disabled
+        self.text_only = self.text_only_var.get()
+        self.clips = [None] * len(self.found_words)
+        if self.found_words and not self.cancelled and not self.text_only:
             self.load_clips()
         self.status_label.config(text="Cancelled" if self.cancelled else "")
         self.cancel_button.config(state="disabled")
@@ -250,7 +274,7 @@ class App(tk.Tk):
         if not self.found_words and not any(self.missing_words.values()):
             messagebox.showinfo("No results", "No words found")
             return
-        self.index = 0
+        self.index = -1
         self.home.pack_forget()
         self.word_screen.pack(fill="both", expand=True)
         self.word_screen.focus_set()
@@ -284,11 +308,17 @@ class App(tk.Tk):
             self.progress.config(value=i + 1)
         self.progress.grid_remove()
 
-    # shows the word screen for the current index, or the missing chapters screen after the last word
+    # shows the found words list before the first word (index -1), the word screen for the current index,
+    # or the missing chapters screen after the last word
     def show_word(self):
         self.stop()
-        self.prev_button.config(state="normal" if self.index > 0 else "disabled")
+        self.prev_button.config(state="normal" if self.index > -1 else "disabled")
         self.next_button.config(state="normal" if self.index < len(self.found_words) else "disabled")
+        if self.index == -1:
+            self.show_list()
+            return
+        self.list_content.pack_forget()
+        self.copy_button.pack_forget()
         if self.index == len(self.found_words):
             self.show_missing()
             return
@@ -300,8 +330,27 @@ class App(tk.Tk):
         self.word_label.config(text=word.word)
         self.after_label.config(text=f"{word.after} ...")
         info = f"Chapter {word.chapter}  ·  {self.index + 1} / {len(self.found_words)}"
-        self.info_label.config(text=info if clip else info + "  ·  audio unavailable")
+        self.info_label.config(text=info if clip or self.text_only else info + "  ·  audio unavailable")
         self.play_button.config(state="normal" if clip else "disabled")
+
+    def found_words_text(self) -> str:
+        return "\n".join(foundword.word for foundword in self.found_words)
+
+    def show_list(self):
+        self.word_content.pack_forget()
+        self.missing_content.pack_forget()
+        self.list_content.pack(fill="both", expand=True)
+        self.copy_button.pack(side="right", padx=5)
+        self.list_text.config(state="normal")
+        self.list_text.delete("1.0", "end")
+        self.list_text.insert("end", self.found_words_text())
+        self.list_text.config(state="disabled")
+        self.list_text.yview_moveto(0)
+
+    # copies the found words to the clipboard, one per line
+    def copy_list(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.found_words_text())
 
     def show_missing(self):
         self.word_content.pack_forget()
@@ -318,6 +367,12 @@ class App(tk.Tk):
     def hotkey(self, button: tk.Button):
         if button.winfo_ismapped() and not isinstance(self.focus_get(), tk.Entry):
             button.invoke()
+            return "break"
+
+    # presses run if the home screen is showing, whether or not a field has focus
+    def enter_run(self):
+        if self.run_button.winfo_ismapped() and str(self.run_button.cget("state")) == "normal":
+            self.run_button.invoke()
             return "break"
 
     def move(self, step: int):
