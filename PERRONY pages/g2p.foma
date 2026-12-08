@@ -108,6 +108,9 @@ define fixS         S -> s ;
 # 's' -> /ʃ/ word-initially before i and a vowel
 define SI           s -> ʃ || WB _ i V ;
 
+# 's' -> /ʃ/ before u sometimes
+define SU           s (->) ʃ || _ u ;
+
 # 's' -> /ʒ/ in the verb root pous-
 define POUS         s -> ʒ || WB p o u _ ;
 
@@ -257,8 +260,20 @@ define AVE          v e (->) 0 || a _ WB ;
 # 'ave' -> /avɛ/ OTHERWISE
 define AVE2         e -> ɛ || a v _ WB ;
 
-# 'tel' -> /ti/ word-finally
-define TEL          t e l -> t i || _ WB ;
+# 'el' -> /i/ word-finally before p, b, v, t
+define EL           e l -> i || [ p | b | v | t ] _ WB ;
+
+# 'il' -> /i/ word-finally after a consonant
+define CIL          i l -> i || C _ WB ;
+
+# 'il' -> /ʎ/ word-finally after ø
+define EUIL         i l -> ʎ || ø _ WB ;
+
+# 'jl' -> /ʎ/ word-finally after e sometimes
+define EIL1         j l (->) ʎ || E _ WB ;
+
+# 'jl' -> /j/ word-finally after e sometimes
+define EIL2         j l -> j || E _ WB ;
 
 # 'ʁe' -> /ʁɛ/
 define RE           ʁ e (->) ʁ ɛ ;
@@ -308,7 +323,7 @@ define G2P ExMap .o. AVE .o. AVE2 .o. POUS .o. DIES .o. SSION .o. SION .o. TION 
     ILLIC .o. ILLIV .o. LLI .o. ILL .o. 
     softG .o. GN .o. GU .o. QU .o. Q .o. 
     J .o. adjustOU .o. UY .o. fixOU .o. regY .o. HU .o. HUC .o.
-    cedilleC .o. SS .o. SI .o. CI .o. softC .o. liaisonS .o. intervocalS .o. IERS .o. finalS .o. fixS .o.
+    cedilleC .o. SS .o. SI .o. CI .o. softC .o. liaisonS .o. intervocalS .o. IERS .o. finalS .o. fixS .o. SU .o. 
     CH .o. LL .o.
     prevowelOU .o. OU .o. EI .o. 
     finalNG .o.
@@ -317,7 +332,7 @@ define G2P ExMap .o. AVE .o. AVE2 .o. POUS .o. DIES .o. SSION .o. SION .o. TION 
     OE .o. finalIE .o. IEILL .o. absorbIE .o. absorbIE2 .o. IERE .o. IER .o. finalR .o. RR .o. uvularR .o. 
     finalX .o. regX .o. 
     hardC .o. silentH .o. vowelH .o. 
-    TEL .o. ET .o. finalT .o. finalZ .o. fixZ .o. finalD .o. 
+    EL .o. CIL .o. EUIL .o. EIL1 .o. EIL2 .o. ET .o. finalT .o. finalZ .o. fixZ .o. finalD .o. 
     circA .o. umlautA .o.
     aiguE .o. graveA .o. graveE .o. umlautE .o. graveI .o. graveO .o. 
     AI .o. GI .o. GE .o. regE .o. RE .o. fixE .o. regO .o. fixT .o. randomE .o.

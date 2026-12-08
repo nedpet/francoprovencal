@@ -33,6 +33,7 @@ PAIRS = {'baillier': 'baʎe',
     'opposition': 'ɔpozisiɔn',
     'que': 'ke',
     'sieye': 'ʃiejə',
+    'suspeitâ': 'ʃyspejta',
     'pouser': 'puʒe',
     'apris': 'apʁi',
     'arreter': 'aʁete',
@@ -94,6 +95,10 @@ PAIRS = {'baillier': 'baʎe',
     'meinave': 'mejna',
     'ratel': 'ʁati',
     'rateler': 'ʁatɛle',
+    'avril':'avʁi',
+    'deuil':'døʎ',
+    'conseil':'kɔnsɛʎ',
+    'peil':'pej',
     'llietâ': 'ʎɛta',
     'peillata': 'peʎata',
     'illuminâ': 'ilymina',
@@ -134,6 +139,7 @@ def main(verbose=False):
         elif not in_result:
             if all_pass:
                 print(f"{"KEY":10}\tTEST RESULT\t{"EXPECTED":10}\t{"GOT:"}")
+                print("-"*75)
             all_pass = False
             print(f"{key:10}\tINCORRECT\t{og_value:10}\t{results}")
     if all_pass:
