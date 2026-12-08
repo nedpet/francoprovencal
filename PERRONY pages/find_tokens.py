@@ -12,6 +12,22 @@ CHAPTER_START = 1
 CHAPTER_END = 33
 MISSING_CHAPTERS = [21, 23, 26, 31]
 CONTEXT_WORDS = 3
+HOME_WIDTH = 810
+HOME_HEIGHT = 340
+
+# sound classes usable in the regex when "Allow classes" is checked: (name, letter in the regex, what it becomes)
+CLASSES = [
+    ("Vowels", "V", "[aeiouàâéèëìòù]"),
+    ("Consonants", "C", "[^aeiouàâéèëìòù ]"),
+    ("Plosives", "P", "([bpdkpqtx]|[gc][^neiéèëì])"),
+    ("Nasals", "N", "(n|m|gn)"),
+    ("Fricatives", "F", "([szfvhj]|[gc][eiéèëì]|ch)"),
+    ("Affricates", "A", "(ts|dz|tch|dj)"),
+    ("Approxes", "X", "[yw]"),
+    ("Liquids", "L", "[rl]"),
+    ("Obstruents", "O", "([bpdkpqtxcszfvhj]|g[^n])"),
+    ("Sonorants", "S", "([nmlr]|gn)"),
+]
 
 @dataclass
 class FoundWord:
@@ -43,6 +59,29 @@ def load_eaf_words(chapter: int) -> tuple[list[tuple[int, int, str]], dict[str, 
     for i, (_, _, value) in enumerate(annotations):
         occurrences.setdefault(value, []).append(i)
     return annotations, occurrences
+
+# replaces each class letter in the regex with its pattern, leaving escaped characters (like \S)
+# and anything inside [...] untouched
+def expand_classes(regex: str) -> str:
+    replacements = {letter: pattern for _, letter, pattern in CLASSES}
+    out = []
+    escaped = in_brackets = False
+    for c in regex:
+        if escaped:
+            out.append(c)
+            escaped = False
+        elif c == "\\":
+            out.append(c)
+            escaped = True
+        elif in_brackets:
+            out.append(c)
+            in_brackets = c != "]"
+        elif c == "[":
+            out.append(c)
+            in_brackets = True
+        else:
+            out.append(replacements.get(c, c))
+    return "".join(out)
 
 # turns one space at the front or back of the regex into a word boundary, so " illi" matches words starting
 # with illi and "illi " matches words ending with it, without the match running into the neighbouring word
@@ -126,7 +165,7 @@ class App(tk.Tk):
     def __init__(self, regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int):
         super().__init__()
         self.title("Find tokens")
-        self.geometry("750x340")
+        self.geometry(f"{HOME_WIDTH}x{HOME_HEIGHT}")
         self.found_words = []
         self.index = 0
         self.buffer = buffer
@@ -139,6 +178,7 @@ class App(tk.Tk):
         self.home =self.build_home(regex, exclude_propers, allow_duplicates, buffer, limit)
         self.word_screen = self.build_word_screen()
         self.home.pack(fill="both", expand=True)
+        self.fit_home()
         self.bind("<space>", lambda e: self.hotkey(self.play_button))
         # enter runs the search from the home screen, even while typing in a field
         self.bind("<Return>", lambda e: self.enter_run())
@@ -154,6 +194,7 @@ class App(tk.Tk):
         self.include_propers_var = tk.BooleanVar(value=not exclude_propers)
         self.duplicates_var = tk.BooleanVar(value=allow_duplicates)
         self.text_only_var = tk.BooleanVar(value=False)
+        self.classes_var = tk.BooleanVar(value=False)
         self.buffer_var = tk.StringVar(value=str(buffer))
         self.limit_var = tk.StringVar(value=str(limit))
         tk.Label(frame, text="Regex").grid(row=0, column=0, sticky="w")
@@ -168,20 +209,61 @@ class App(tk.Tk):
         tk.Checkbutton(frame, variable=self.duplicates_var, takefocus=0).grid(row=4, column=1, sticky="w", pady=5)
         tk.Label(frame, text="Text only").grid(row=5, column=0, sticky="w")
         tk.Checkbutton(frame, variable=self.text_only_var, takefocus=0).grid(row=5, column=1, sticky="w", pady=5)
+        tk.Label(frame, text="Allow classes").grid(row=6, column=0, sticky="w")
+        tk.Checkbutton(frame, variable=self.classes_var, takefocus=0, command=self.update_classes).grid(
+            row=6, column=1, sticky="w", pady=5)
+        # the class toggle sits to the right of the options, level with Regex, with the table under it
+        self.classes_toggle = tk.Label(frame, text="Show classes ▸", cursor="hand2")
+        self.classes_toggle.bind("<Button-1>", lambda e: self.toggle_classes())
+        self.classes_toggle.grid(row=0, column=2, sticky="w", padx=(20, 0))
+        self.classes_toggle.grid_remove()
+        self.classes_shown = False
+        # the class table, tab-separated: name, letter in the regex, what it becomes
+        self.classes_text = tk.Text(frame, height=len(CLASSES), width=44, wrap="none", takefocus=0, relief="flat",
+                                    background=frame.cget("background"), tabs=("95", "125"))
+        self.classes_text.insert("end", "\n".join("\t".join(row) for row in CLASSES))
+        self.classes_text.config(state="disabled")
+        self.classes_text.grid(row=1, column=2, rowspan=6, sticky="nw", padx=(20, 0))
+        self.classes_text.grid_remove()
         # clicking outside the fields takes focus out of them
         frame.bind("<Button-1>", lambda e: frame.focus_set())
         buttons = tk.Frame(frame)
-        buttons.grid(row=6, column=0, columnspan=2, pady=15)
+        buttons.grid(row=8, column=0, columnspan=2, pady=15)
         self.run_button = tk.Button(buttons, text="Run", command=self.run)
         self.run_button.pack(side="left")
         self.cancel_button = tk.Button(buttons, text="Cancel", command=self.cancel, state="disabled")
         self.cancel_button.pack(side="left", padx=5)
         self.progress = ttk.Progressbar(frame, length=300)
-        self.progress.grid(row=7, column=0, columnspan=2)
+        self.progress.grid(row=9, column=0, columnspan=2)
         self.progress.grid_remove()
         self.status_label = tk.Label(frame)
-        self.status_label.grid(row=8, column=0, columnspan=2)
+        self.status_label.grid(row=10, column=0, columnspan=2)
         return frame
+
+    # shows the class toggle only while "Allow classes" is checked, closing the table when it's unchecked
+    def update_classes(self):
+        if self.classes_var.get():
+            self.classes_toggle.grid()
+        else:
+            self.classes_toggle.grid_remove()
+            if self.classes_shown:
+                self.toggle_classes()
+
+    def toggle_classes(self):
+        self.classes_shown = not self.classes_shown
+        self.classes_toggle.config(text="Show classes ▾" if self.classes_shown else "Show classes ▸")
+        if self.classes_shown:
+            self.classes_text.grid()
+        else:
+            self.classes_text.grid_remove()
+        self.fit_home()
+
+    # makes the window big enough for everything on the home screen, but no smaller than its usual size
+    def fit_home(self):
+        self.update_idletasks()
+        width = self.winfo_width() if self.winfo_width() > 1 else HOME_WIDTH
+        width = max(width, self.home.winfo_reqwidth())
+        self.geometry(f"{width}x{max(HOME_HEIGHT, self.home.winfo_reqheight())}")
 
     def build_word_screen(self) -> tk.Frame:
         frame = tk.Frame(self, padx=20, pady=20)
@@ -234,6 +316,8 @@ class App(tk.Tk):
 
     def run(self):
         regex = self.regex_var.get()
+        if self.classes_var.get():
+            regex = expand_classes(regex)
         try:
             re.compile(regex)
         except re.error as e:
