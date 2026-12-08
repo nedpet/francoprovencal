@@ -15,20 +15,26 @@ MISSING_CHAPTERS = [21, 23, 26, 31]
 CONTEXT_WORDS = 3
 HOME_WIDTH = 830
 HOME_HEIGHT = 340
+# where the class table's letter and pattern columns start, in pixels
+CLASS_LETTER_TAB = 95
+CLASS_PATTERN_TAB = 125
 
 # sound classes usable in the regex when "Allow classes" is checked: (name, letter in the regex, what it becomes)
-# c and g check the letter after them with a lookahead, so it's not part of the match
+# c and g check the letter after them with a lookahead, so it's not part of the match; likewise t and d
+# aren't plosives when they start an affricate (ts, tch, dz, dj), nor c when it's part of ch; the fricatives
+# look behind the same way, so the s, z, j and ch of an affricate, and the h of ch, don't count on their own
+# in the doubled letters bb, cc, ll, mm, nn, pp, rr, ss, tt and vv, only the second letter counts
 CLASSES = [
     ("Vowels", "V", "[aeiouàâéèëìòù]"),
-    ("Consonants", "C", "[^aeiouàâéèëìòù ]"),
-    ("Plosives", "P", "([bpdkpqtx]|[gc](?![neiéèëì]))"),
-    ("Nasals", "N", "(n|m|gn)"),
-    ("Fricatives", "F", "([szfvhj]|[gc](?=[eiéèëì])|ch)"),
+    ("Consonants", "C", "(?!bb|cc|ll|mm|nn|pp|rr|ss|tt|vv)[^aeiouàâéèëìòù ]"),
+    ("Plosives", "P", "([kqx]|b(?!b)|p(?!p)|t(?!s|ch|t)|d(?![zj])|g(?![neiéèëì])|c(?![neiéèëìhc]))"),
+    ("Nasals", "N", "(n(?!n)|m(?!m)|gn)"),
+    ("Fricatives", "F", "(f|v(?!v)|(?<!t)s(?!s)|(?<!d)[zj]|(?<!c)h|[gc](?=[eiéèëì])|(?<!t)ch)"),
     ("Affricates", "A", "(ts|dz|tch|dj)"),
     ("Approxes", "X", "[yw]"),
-    ("Liquids", "L", "[rl]"),
-    ("Obstruents", "O", "([bpdkpqtxcszfvhj]|g(?!n))"),
-    ("Sonorants", "S", "([nmlr]|gn)"),
+    ("Liquids", "L", "(r(?!r)|l(?!l))"),
+    ("Obstruents", "O", "([dkqxzfhj]|b(?!b)|p(?!p)|t(?!t)|c(?!c)|s(?!s)|v(?!v)|g(?!n))"),
+    ("Sonorants", "S", "(n(?!n)|m(?!m)|l(?!l)|r(?!r)|gn)"),
 ]
 
 @dataclass
@@ -291,21 +297,27 @@ class App(tk.Tk):
         tk.Label(frame, text="Text only").grid(row=5, column=0, sticky="w")
         tk.Checkbutton(frame, variable=self.text_only_var, takefocus=0).grid(row=5, column=1, sticky="w", pady=5)
         tk.Label(frame, text="Allow classes").grid(row=6, column=0, sticky="w")
-        tk.Checkbutton(frame, variable=self.classes_var, takefocus=0, command=self.update_classes).grid(
+        tk.Checkbutton(frame, variable=self.classes_var, takefocus=0, command=lambda: (self.update_classes(), self.fit_home())).grid(
             row=6, column=1, sticky="w", pady=5)
-        # the class toggle sits to the right of the options, level with Regex, with the table under it
-        self.classes_toggle = tk.Label(frame, text="Show classes ▸", cursor="hand2")
+        # the class table sits to the right of the options, its header level with Regex: "Classes" over the
+        # names and "Expand" over the letters, which shows or hides the third column (what each letter becomes)
+        self.classes_header = tk.Frame(frame)
+        self.classes_header.grid(row=0, column=2, sticky="w", padx=(20, 0))
+        self.classes_header.columnconfigure(0, minsize=CLASS_LETTER_TAB)
+        tk.Label(self.classes_header, text="Classes", font=font.Font(weight="bold"), padx=0, borderwidth=0).grid(
+            row=0, column=0, sticky="w")
+        self.classes_toggle = tk.Label(self.classes_header, text="Expand ▸", cursor="hand2", padx=0, borderwidth=0)
+        self.classes_toggle.grid(row=0, column=1, sticky="w")
         self.classes_toggle.bind("<Button-1>", lambda e: self.toggle_classes())
-        self.classes_toggle.grid(row=0, column=2, sticky="w", padx=(20, 0))
-        self.classes_toggle.grid_remove()
-        self.classes_shown = False
-        # the class table, tab-separated: name, letter in the regex, what it becomes
-        self.classes_text = tk.Text(frame, height=len(CLASSES), width=46, wrap="none", takefocus=0, relief="flat",
-                                    background=frame.cget("background"), tabs=("95", "125"))
-        self.classes_text.insert("end", "\n".join("\t".join(row) for row in CLASSES))
-        self.classes_text.config(state="disabled")
+        self.classes_expanded = False
+        # no padding or border on the table, so its columns line up exactly with the header
+        self.classes_text = tk.Text(frame, height=len(CLASSES), wrap="none", takefocus=0, relief="flat",
+                                    borderwidth=0, highlightthickness=0, padx=0, background=frame.cget("background"),
+                                    tabs=(str(CLASS_LETTER_TAB), str(CLASS_PATTERN_TAB)))
         self.classes_text.grid(row=1, column=2, rowspan=6, sticky="nw", padx=(20, 0))
-        self.classes_text.grid_remove()
+        self.fill_classes()
+        # show the table straight away if Allow classes starts out checked
+        self.update_classes()
         # clicking outside the fields takes focus out of them
         frame.bind("<Button-1>", lambda e: frame.focus_set())
         buttons = tk.Frame(frame)
@@ -322,28 +334,42 @@ class App(tk.Tk):
         return frame
 
     # shows the class toggle only while "Allow classes" is checked, closing the table when it's unchecked
+    # shows the class table only while "Allow classes" is checked, folding it back up when it's unchecked
     def update_classes(self):
         if self.classes_var.get():
-            self.classes_toggle.grid()
+            self.classes_header.grid()
+            self.classes_text.grid()
         else:
-            self.classes_toggle.grid_remove()
-            if self.classes_shown:
+            self.classes_header.grid_remove()
+            self.classes_text.grid_remove()
+            if self.classes_expanded:
                 self.toggle_classes()
 
     def toggle_classes(self):
-        self.classes_shown = not self.classes_shown
-        self.classes_toggle.config(text="Show classes ▾" if self.classes_shown else "Show classes ▸")
-        if self.classes_shown:
-            self.classes_text.grid()
-        else:
-            self.classes_text.grid_remove()
+        self.classes_expanded = not self.classes_expanded
+        self.classes_toggle.config(text="Expand ▾" if self.classes_expanded else "Expand ▸")
+        self.fill_classes()
         self.fit_home()
 
-    # makes the window big enough for everything on the home screen, but no smaller than its usual size
+    # fills the class table, tab-separated: name and letter, plus what the letter becomes when expanded,
+    # and makes it just wide enough for its longest row
+    def fill_classes(self):
+        rows = [row if self.classes_expanded else row[:2] for row in CLASSES]
+        table_font = font.nametofont(self.classes_text.cget("font"))
+        if self.classes_expanded:
+            longest = CLASS_PATTERN_TAB + max(table_font.measure(pattern) for _, _, pattern in CLASSES)
+        else:
+            longest = CLASS_LETTER_TAB + max(table_font.measure(letter) for _, letter, _ in CLASSES)
+        self.classes_text.config(state="normal", width=-(-(longest + 8) // table_font.measure("0")))
+        self.classes_text.delete("1.0", "end")
+        self.classes_text.insert("end", "\n".join("\t".join(row) for row in rows))
+        self.classes_text.config(state="disabled")
+
+    # makes the window big enough for everything on the home screen, but no smaller than its usual size,
+    # so it grows when the class table is expanded and shrinks back when it's folded up
     def fit_home(self):
         self.update_idletasks()
-        width = self.winfo_width() if self.winfo_width() > 1 else HOME_WIDTH
-        width = max(width, self.home.winfo_reqwidth())
+        width = max(HOME_WIDTH, self.home.winfo_reqwidth())
         self.geometry(f"{width}x{max(HOME_HEIGHT, self.home.winfo_reqheight())}")
 
     def build_word_screen(self) -> tk.Frame:
