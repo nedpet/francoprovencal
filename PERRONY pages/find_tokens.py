@@ -13,20 +13,21 @@ CHAPTER_START = 1
 CHAPTER_END = 33
 MISSING_CHAPTERS = [21, 23, 26, 31]
 CONTEXT_WORDS = 3
-HOME_WIDTH = 810
+HOME_WIDTH = 830
 HOME_HEIGHT = 340
 
 # sound classes usable in the regex when "Allow classes" is checked: (name, letter in the regex, what it becomes)
+# c and g check the letter after them with a lookahead, so it's not part of the match
 CLASSES = [
     ("Vowels", "V", "[aeiouàâéèëìòù]"),
     ("Consonants", "C", "[^aeiouàâéèëìòù ]"),
-    ("Plosives", "P", "([bpdkpqtx]|[gc][^neiéèëì])"),
+    ("Plosives", "P", "([bpdkpqtx]|[gc](?![neiéèëì]))"),
     ("Nasals", "N", "(n|m|gn)"),
-    ("Fricatives", "F", "([szfvhj]|[gc][eiéèëì]|ch)"),
+    ("Fricatives", "F", "([szfvhj]|[gc](?=[eiéèëì])|ch)"),
     ("Affricates", "A", "(ts|dz|tch|dj)"),
     ("Approxes", "X", "[yw]"),
     ("Liquids", "L", "[rl]"),
-    ("Obstruents", "O", "([bpdkpqtxcszfvhj]|g[^n])"),
+    ("Obstruents", "O", "([bpdkpqtxcszfvhj]|g(?!n))"),
     ("Sonorants", "S", "([nmlr]|gn)"),
 ]
 
@@ -299,7 +300,7 @@ class App(tk.Tk):
         self.classes_toggle.grid_remove()
         self.classes_shown = False
         # the class table, tab-separated: name, letter in the regex, what it becomes
-        self.classes_text = tk.Text(frame, height=len(CLASSES), width=44, wrap="none", takefocus=0, relief="flat",
+        self.classes_text = tk.Text(frame, height=len(CLASSES), width=46, wrap="none", takefocus=0, relief="flat",
                                     background=frame.cget("background"), tabs=("95", "125"))
         self.classes_text.insert("end", "\n".join("\t".join(row) for row in CLASSES))
         self.classes_text.config(state="disabled")
