@@ -1,6 +1,7 @@
 import re
 import os
 import pympi
+from foma import FST
 import functools
 import subprocess
 import tempfile
@@ -154,6 +155,31 @@ def find_missing_chapter_words(regex: str, exclude_propers: bool, allow_duplicat
                         missing_words[num].append(word)
     return missing_words
 
+# compiles g2p.foma into a binary at out_path and loads it
+def load_g2p(out_path: str) -> FST:
+    subprocess.run(["foma", "-e", "source g2p.foma", "-e", f"save stack {out_path}", "-e", "quit"],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    return FST.load(out_path)
+
+# predicts each word's pronunciations by applying it down along with the word before and after it,
+# then taking the middle word back out of each output
+# if an output doesn't split back into the same number of words, falls back to the word on its own
+def predict(words: list[FoundWord], g2p: FST) -> list[list[str]]:
+    predictions = []
+    for word in words:
+        before, after = word.before.split()[-1:], word.after.split()[:1]
+        phrase = " ".join(before + [word.word] + after).lower()
+        length = len(phrase.split(" "))
+        found = []
+        for out in g2p.apply_down(phrase):
+            parts = out.split(" ")
+            found.append(parts[len(before)] if len(parts) == length else None)
+        if None in found:
+            found = list(g2p.apply_down(word.word.lower()))
+        # keep each prediction once, in the order foma gave them
+        predictions.append(list(dict.fromkeys(found)))
+    return predictions
+
 # trims the chapter audio to this word, padded by buffer seconds on each side, and saves it to out_path
 def extract_clip(word: FoundWord, buffer: float, out_path: str):
     start = max(0, word.start / 1000 - buffer)
@@ -175,6 +201,13 @@ class App(tk.Tk):
         self.cancelled = False
         self.missing_words = {}
         self.text_only = False
+        self.predictions = []
+        # g2p.foma is compiled once here, so edits to it need the app restarted; None if it couldn't be compiled
+        with tempfile.TemporaryDirectory() as foma_dir:
+            try:
+                self.g2p = load_g2p(os.path.join(foma_dir, "g2p.fomabin"))
+            except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
+                self.g2p = None
         self.home =self.build_home(regex, exclude_propers, allow_duplicates, buffer, limit)
         self.word_screen = self.build_word_screen()
         self.home.pack(fill="both", expand=True)
@@ -299,6 +332,9 @@ class App(tk.Tk):
         self.word_label.pack(side="left", padx=5)
         self.after_label = tk.Label(word_row, font=normal)
         self.after_label.pack(side="left")
+        # predictions from g2p.foma, each one copied to the clipboard when clicked
+        self.predictions_row = tk.Frame(self.word_content)
+        self.predictions_row.pack()
         self.info_label = tk.Label(self.word_content)
         self.info_label.pack()
         self.play_button = tk.Button(self.word_content, text="▶ Play", command=self.play)
@@ -350,6 +386,8 @@ class App(tk.Tk):
         self.clips = [None] * len(self.found_words)
         if self.found_words and not self.cancelled and not self.text_only:
             self.load_clips()
+        if self.found_words and not self.cancelled:
+            self.load_predictions()
         self.status_label.config(text="Cancelled" if self.cancelled else "")
         self.cancel_button.config(state="disabled")
         self.run_button.config(state="normal")
@@ -392,6 +430,37 @@ class App(tk.Tk):
             self.progress.config(value=i + 1)
         self.progress.grid_remove()
 
+    # runs every found word through the compiled g2p.foma
+    # self.predictions is None if foma couldn't be compiled at startup
+    def load_predictions(self):
+        self.status_label.config(text="Getting predictions...")
+        self.update()
+        self.predictions = None if self.g2p is None else predict(self.found_words, self.g2p)
+
+    def show_predictions(self):
+        for child in self.predictions_row.winfo_children():
+            child.destroy()
+        tk.Label(self.predictions_row, text="Predictions: ").pack(side="left")
+        if self.predictions is None:
+            tk.Label(self.predictions_row, text="unavailable (couldn't run foma)").pack(side="left")
+            return
+        predictions = self.predictions[self.index]
+        if not predictions:
+            tk.Label(self.predictions_row, text="none").pack(side="left")
+        for i, prediction in enumerate(predictions):
+            if i > 0:
+                tk.Label(self.predictions_row, text=",").pack(side="left", padx=(0, 4))
+            label = tk.Label(self.predictions_row, text=prediction, fg="blue", cursor="hand2", padx=0)
+            label.bind("<Button-1>", lambda e, text=prediction, label=label: self.copy_prediction(text, label))
+            label.pack(side="left")
+
+    # copies a prediction to the clipboard, flashing it green to show it was copied
+    def copy_prediction(self, text: str, label: tk.Label):
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        label.config(fg="green")
+        label.after(500, lambda: label.winfo_exists() and label.config(fg="blue"))
+
     # shows the found words list before the first word (index -1), the word screen for the current index,
     # or the missing chapters screen after the last word
     def show_word(self):
@@ -416,6 +485,7 @@ class App(tk.Tk):
         info = f"Chapter {word.chapter}  ·  {self.index + 1} / {len(self.found_words)}"
         self.info_label.config(text=info if clip or self.text_only else info + "  ·  audio unavailable")
         self.play_button.config(state="normal" if clip else "disabled")
+        self.show_predictions()
 
     def found_words_text(self) -> str:
         return "\n".join(foundword.word for foundword in self.found_words)
@@ -485,7 +555,7 @@ def main(regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: floa
 
 if __name__ == "__main__":
     regex = r'[^aeouàâäéèì]illi'
-    exclude_propers = False
+    exclude_propers = True
     allow_duplicates = False
     buffer = 0.5
     limit = 50
