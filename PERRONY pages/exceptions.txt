@@ -5,8 +5,8 @@ tetes;titə
 couté;kuti
 peillos;pidjo
 coups;ku
-premiere;pʁəmi
-su;ʃy
+premier;pʁɛmi
+premiere;pʁɛmi
 dents;di
 dzens;d͡zi
 sopatâ;ʃopata
@@ -25,9 +25,7 @@ setanta;stanta
 huitanta;witanta
 nonanta;nonanta
 moustro;muʃtrə
-pouere;pwi
 teta;tita
-frére;fʁi
 bras;bʁe
 sovent;sovɛn
 tracas;trakas

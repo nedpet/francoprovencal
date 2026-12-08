@@ -1,47 +1,143 @@
-# tests if any unexpected characters are still in content.txt after putting it through foma
-# expected characters are from the output of the rules in g2p.foma
-
 import os
 import subprocess
-import re
 from foma import FST
 
-# checks if unexpected characters are in this line
-def process_line(line: str, d: dict[str, str]):
-    fst = FST.load('g2p.fomabin')
-    line = "".join([char for char in line if char.isalpha() or char in ['(', ')', '[', ']', '-', ' ']])
-    line = line.replace("-", " ")
-    if line == "":
-        return
-    line_lst = line.strip().split(" ")
-    for word in line_lst:
-        if word == "" or not word.isascii():
-            continue
-        results = list(fst.apply_down(word.lower()))
-        if results is None:
-            continue
-        word_ipa = results[0]
-        if not re.search("[^(\\t)0123456789.(Sentence)pbt(tː)dkgmnɲfvsSzʃʒʁwɥljʎ(t͡s)(d͡z)(t͡ʃ)(d͡ʒ)iyueəøoɛaø̃õɛ̃œ̃ã ]", word_ipa) is None:
-            if word[0].isupper() or any((char in word) for char in ['(', ')', '[', ']']) or word in d:
-                continue
-            d[word] = word_ipa
-            print(f"{word}: {word_ipa}")
+PAIRS = {'baillier': 'baʎe',
+    'abbé': 'abe',
+    'oficiel': 'ofiʃiɛl',
+    'cent': 'sɛn',
+    'come': 'komə',
+    'succés': 'sykse',
+    'becca': 'bɛka',
+    'cheur': 'ʃøʁ',
+    'çala': 'sala',
+    'quand': 'kan',
+    'dous': 'du',
+    'force': 'fɔʁsə',
+    'generala': 'ʒɛnɛʁalə',
+    'garda': 'gaʁda',
+    'cougnu': 'kuɲy',
+    'humen': 'ymɛn',
+    'mahon': 'mahɔn',
+    'jamis': 'ʒami',
+    'kilos': 'kilo',
+    'lo': 'lo',
+    'belle': 'bɛlə',
+    'come': 'komə',
+    'nei': 'nei',
+    'tsanna': 'tsana',
+    'long': 'lɔn',
+    'meningite': 'menɛnʒitə',
+    'longa': 'lɔnga',
+    'pouser': 'puʒe',
+    'opposition': 'ɔpozisiɔn',
+    'que': 'ke',
+    'sieye': 'ʃiejə',
+    'pouser': 'puʒe',
+    'apris': 'apʁi',
+    'arreter': 'aʁete',
+    'sines': 'sinə',
+    'pouser': 'puʒe',
+    'quase': 'kaze',
+    'sines': 'sinə',
+    'passer': 'pase',
+    'fret': 'fʁɛtː',
+    'atot': 'ato',
+    'atot': 'ato',
+    'lettra': 'letːʁa',
+    'vià': 'via',
+    'evviva': 'ɛviva',
+    'prix': 'pʁi',
+    'ruya': 'ʁya',
+    'yeu': 'jø',
+    'zero': 'zeʁo',
+    'anevà': 'aneva',
+    'anevà': 'aneva',
+    'pâs': 'pa',
+    'travail': 'tʁavajl',
+    'inaugurâ': 'inogyʁa',
+    'geometre': 'ʒomɛtʁə',
+    'degordì': 'degɔʁdi',
+    'cent': 'sɛn',
+    'tè': 'tɛ',
+    'délé': 'dele',
+    'tëta': 'tita',
+    'nei': 'nej',
+    'yeu': 'jø',
+    'religion': 'ʁəliʒɔn',
+    'tsemin': 'tsəmɛn',
+    'tchi': 'tʃi',
+    'partì': 'paʁti',
+    'energie': 'enɛʁʒi',
+    'premier': 'pʁəmi',
+    'premieres': 'pʁəmi',
+    'vieilles': 'viʎə',
+    'payier': 'paje',
+    'marier': 'maʁie',
+    'sieye': 'ʃiejə',
+    'ciel': 'ʃiɛl',
+    'atro': 'atʁə',
+    'bons': 'bɔn',
+    'lo': 'lo',
+    'burò': 'byʁo',
+    'voelo': 'vuelo',
+    'temoens': 'təmuɛn',
+    'coeur': 'køʁ',
+    'ouè': 'wɛ',
+    'dous': 'du',
+    'huet': 'wɛt',
+    'brun': 'bʁøn',
+    'que': 'ke',
+    'bagues': 'bagə',
+    'su': 'sy',
+    'possù': 'posy',
+    'meinave': 'mejna',
+    'ratel': 'ʁati',
+    'rateler': 'ʁatɛle',
+    'llietâ': 'ʎɛta',
+    'peillata': 'peʎata',
+    'illuminâ': 'ilymina',
+    'éillise': 'eʎizə',
+    'baillier': 'baʎe',
+    'billier': 'biʎe',
+    'diesena': 'dʒezɛna',
+    'pouere': 'puiʁɛ',
+    'frére': 'fʁiʁɛ',
+    'opposition': 'opozisiɔn',
+    'version':'vɛʁʃɔn',
+    'mission':'miʃɔn'}
 
-def run():
+VOWELS = ['a', 'ɛ', 'ɔ', 'e', 'ø', 'o', 'u', 'i', 'y']
+
+def in_results(value, results):
+    if isinstance(value, str):
+        return value in results
+    else:
+        return any(val in results for val in value)
+
+def main(verbose=False):
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    subprocess.run(['foma', '-e', 'source g2p.foma', '-e', 'save stack g2p.fomabin', '-e', 'quit'])
-    
+    subprocess.run(['foma', '-e', 'source g2p.foma', '-e', 'save stack g2p.fomabin', '-e', 'quit'], stdout=subprocess.DEVNULL)
+    fst = FST.load('g2p.fomabin')
 
-    d = {}
-    with open("content.txt", "r", encoding="utf-8-sig") as f:
-        line = f.readline()
-        i = 0
-        while (line != ""):
-            if 174 <= i <= 3312:
-                process_line(line, d)
-            line = f.readline()
-            i += 1
+    all_pass = True
+    for key in PAIRS:
+        og_value = PAIRS[key]
+        if 'ə' in og_value:
+            value = [og_value.replace('ə', vowel) for vowel in VOWELS]
+        else:
+            value = og_value
+        results = [result for result in fst.apply_down(key)]
+        in_result = in_results(value, results)   
+        if in_result and verbose:
+            print(f"{key:10}\tCORRECT\t{og_value:10}\t{results}")
+        elif not in_result:
+            if all_pass:
+                print(f"{"KEY":10}\tTEST RESULT\t{"EXPECTED":10}\t{"GOT:"}")
+            all_pass = False
+            print(f"{key:10}\tINCORRECT\t{og_value:10}\t{results}")
+    if all_pass:
+        print("ALL CORRECT")
 
 if __name__ == "__main__":
-    run()
-    
+    main()

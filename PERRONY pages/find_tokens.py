@@ -36,9 +36,9 @@ CONSONANTS = f"({OBSTRUENTS}|{SONORANTS}|{APPROXES})"
 CLASSES = [
     ("Vowels", "V", "a, e, i, o, u, à, â, é, è, ë, ì, ò, ù", VOWELS),
     ("Consonants", "C", "Obstruents, Sonorants, Approxes", CONSONANTS),
-    ("Plosives", "P", "b, bb, p, pp, t, tt, d, k, q, x, hard g, c, and cc", PLOSIVES),
+    ("Plosives", "P", "b, bb, p, pp, t, tt, d, k, q, x; hard g, c, and cc", PLOSIVES),
     ("Nasals", "N", "n, nn, m, mm, gn", NASALS),
-    ("Fricatives", "F", "f, ç, v, vv, s, ss, z, j, h, ch, soft g, c, and cc", FRICATIVES),
+    ("Fricatives", "F", "f, ç, v, vv, s, ss, z, j, h, ch; soft g, c, and cc", FRICATIVES),
     ("Affricates", "A", "ts, dz, tch, dj", AFFRICATES),
     ("Approxes", "X", "y, w", APPROXES),
     ("Liquids", "L", "l, ll, r, rr", LIQUIDS),
