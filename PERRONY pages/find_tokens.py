@@ -15,26 +15,35 @@ MISSING_CHAPTERS = [21, 23, 26, 31]
 CONTEXT_WORDS = 3
 HOME_WIDTH = 830
 HOME_HEIGHT = 340
-# where the class table's letter and pattern columns start, in pixels
-CLASS_LETTER_TAB = 95
-CLASS_PATTERN_TAB = 125
 
-# sound classes usable in the regex when "Allow classes" is checked: (name, letter in the regex, what it becomes)
+# sound classes usable in the regex when "Allow classes" is checked
 # c and g check the letter after them with a lookahead, so it's not part of the match; likewise t and d
 # aren't plosives when they start an affricate (ts, tch, dz, dj), nor c when it's part of ch; the fricatives
 # look behind the same way, so the s, z, j and ch of an affricate, and the h of ch, don't count on their own
-# in the doubled letters bb, cc, ll, mm, nn, pp, rr, ss, tt and vv, only the second letter counts
+# the doubled letters bb, cc, ll, mm, nn, pp, rr, ss, tt and vv count as one unit: the pair matches together,
+# and neither letter of it matches on its own
+VOWELS = "[aeiouàâéèëìòù]"
+PLOSIVES = "([kqx]|bb|(?<!b)b(?!b)|pp|(?<!p)p(?!p)|tt|(?<!t)t(?!t|s|ch)|d(?![zj])|g(?![neiéèëì])|cc(?![eiéèëìh])|(?<!c)c(?![eiéèëìhc]))"
+NASALS = "(nn|(?<!n)n(?!n)|mm|(?<!m)m(?!m)|gn)"
+FRICATIVES = "(f|ç|vv|(?<!v)v(?!v)|ss|(?<![ts])s(?!s)|(?<!d)[zj]|(?<!c)h|g(?=[eiéèëì])|cc(?=[eiéèëì])|(?<!c)c(?=[eiéèëì])|(?<!t)ch)"
+AFFRICATES = "(ts|dz|tch|dj)"
+APPROXES = "[yw]"
+LIQUIDS = "(rr|(?<!r)r(?!r)|ll|(?<!l)l(?!l))"
+OBSTRUENTS = f"({PLOSIVES}|{FRICATIVES}|{AFFRICATES})"
+SONORANTS = f"({NASALS}|{LIQUIDS})"
+CONSONANTS = f"({OBSTRUENTS}|{SONORANTS}|{APPROXES})"
+# (name, letter in the regex, what it allows, what it becomes)
 CLASSES = [
-    ("Vowels", "V", "[aeiouàâéèëìòù]"),
-    ("Consonants", "C", "(?!bb|cc|ll|mm|nn|pp|rr|ss|tt|vv)[^aeiouàâéèëìòù ]"),
-    ("Plosives", "P", "([kqx]|b(?!b)|p(?!p)|t(?!s|ch|t)|d(?![zj])|g(?![neiéèëì])|c(?![neiéèëìhc]))"),
-    ("Nasals", "N", "(n(?!n)|m(?!m)|gn)"),
-    ("Fricatives", "F", "(f|v(?!v)|(?<!t)s(?!s)|(?<!d)[zj]|(?<!c)h|[gc](?=[eiéèëì])|(?<!t)ch)"),
-    ("Affricates", "A", "(ts|dz|tch|dj)"),
-    ("Approxes", "X", "[yw]"),
-    ("Liquids", "L", "(r(?!r)|l(?!l))"),
-    ("Obstruents", "O", "([dkqxzfhj]|b(?!b)|p(?!p)|t(?!t)|c(?!c)|s(?!s)|v(?!v)|g(?!n))"),
-    ("Sonorants", "S", "(n(?!n)|m(?!m)|l(?!l)|r(?!r)|gn)"),
+    ("Vowels", "V", "a, e, i, o, u, à, â, é, è, ë, ì, ò, ù", VOWELS),
+    ("Consonants", "C", "Obstruents, Sonorants, Approxes", CONSONANTS),
+    ("Plosives", "P", "b, bb, p, pp, t, tt, d, k, q, x, hard g, c, and cc", PLOSIVES),
+    ("Nasals", "N", "n, nn, m, mm, gn", NASALS),
+    ("Fricatives", "F", "f, ç, v, vv, s, ss, z, j, h, ch, soft g, c, and cc", FRICATIVES),
+    ("Affricates", "A", "ts, dz, tch, dj", AFFRICATES),
+    ("Approxes", "X", "y, w", APPROXES),
+    ("Liquids", "L", "l, ll, r, rr", LIQUIDS),
+    ("Obstruents", "O", "Plosives, Fricatives, Affricates", OBSTRUENTS),
+    ("Sonorants", "S", "Nasals, Liquids", SONORANTS),
 ]
 
 @dataclass
@@ -72,7 +81,7 @@ def load_eaf_words(chapter: int) -> tuple[list[tuple[int, int, str]], dict[str, 
 # replaces each class letter in the regex with its pattern, leaving escaped characters (like \S)
 # and anything inside [...] untouched
 def expand_classes(regex: str) -> str:
-    replacements = {letter: pattern for _, letter, pattern in CLASSES}
+    replacements = {letter: pattern for _, letter, _, pattern in CLASSES}
     out = []
     escaped = in_brackets = False
     for c in regex:
@@ -300,22 +309,29 @@ class App(tk.Tk):
         tk.Checkbutton(frame, variable=self.classes_var, takefocus=0, command=lambda: (self.update_classes(), self.fit_home())).grid(
             row=6, column=1, sticky="w", pady=5)
         # the class table sits to the right of the options, its header level with Regex: "Classes" over the
-        # names and "Expand" over the letters, which shows or hides the third column (what each letter becomes)
-        self.classes_header = tk.Frame(frame)
-        self.classes_header.grid(row=0, column=2, sticky="w", padx=(20, 0))
-        self.classes_header.columnconfigure(0, minsize=CLASS_LETTER_TAB)
-        tk.Label(self.classes_header, text="Classes", font=font.Font(weight="bold"), padx=0, borderwidth=0).grid(
-            row=0, column=0, sticky="w")
-        self.classes_toggle = tk.Label(self.classes_header, text="Expand ▸", cursor="hand2", padx=0, borderwidth=0)
-        self.classes_toggle.grid(row=0, column=1, sticky="w")
+        # names and "Expand" over the letters, which shows or hides the last two columns (what each class
+        # allows, and a button copying its regex)
+        self.classes_table = tk.Frame(frame)
+        self.classes_table.grid(row=0, column=2, rowspan=8, sticky="nw", padx=(20, 0), pady=5)
+        tk.Label(self.classes_table, text="Classes", font=font.Font(weight="bold"), padx=0).grid(
+            row=0, column=0, sticky="w", padx=(0, 12))
+        self.classes_toggle = tk.Label(self.classes_table, text="Expand ▸", cursor="hand2", padx=0)
+        self.classes_toggle.grid(row=0, column=1, sticky="w", padx=(0, 12))
         self.classes_toggle.bind("<Button-1>", lambda e: self.toggle_classes())
         self.classes_expanded = False
-        # no padding or border on the table, so its columns line up exactly with the header
-        self.classes_text = tk.Text(frame, height=len(CLASSES), wrap="none", takefocus=0, relief="flat",
-                                    borderwidth=0, highlightthickness=0, padx=0, background=frame.cget("background"),
-                                    tabs=(str(CLASS_LETTER_TAB), str(CLASS_PATTERN_TAB)))
-        self.classes_text.grid(row=1, column=2, rowspan=6, sticky="nw", padx=(20, 0))
-        self.fill_classes()
+        self.classes_extra = []  # the widgets shown only when expanded
+        small = font.Font(size=8)
+        for i, (name, letter, allowed, pattern) in enumerate(CLASSES, start=1):
+            tk.Label(self.classes_table, text=name, padx=0, pady=0).grid(row=i, column=0, sticky="w")
+            tk.Label(self.classes_table, text=letter, padx=0, pady=0).grid(row=i, column=1, sticky="w")
+            allowed_label = tk.Label(self.classes_table, text=allowed, padx=0, pady=0, justify="left", wraplength=360)
+            allowed_label.grid(row=i, column=2, sticky="w", padx=(0, 12))
+            copy_button = tk.Button(self.classes_table, text="Copy Regex", font=small, padx=4, pady=0, width=10, takefocus=0)
+            copy_button.config(command=lambda button=copy_button, pattern=pattern: self.copy_regex(button, pattern))
+            copy_button.grid(row=i, column=3, sticky="w", pady=1)
+            self.classes_extra += [allowed_label, copy_button]
+        for widget in self.classes_extra:
+            widget.grid_remove()
         # show the table straight away if Allow classes starts out checked
         self.update_classes()
         # clicking outside the fields takes focus out of them
@@ -333,37 +349,31 @@ class App(tk.Tk):
         self.status_label.grid(row=10, column=0, columnspan=2)
         return frame
 
-    # shows the class toggle only while "Allow classes" is checked, closing the table when it's unchecked
     # shows the class table only while "Allow classes" is checked, folding it back up when it's unchecked
     def update_classes(self):
         if self.classes_var.get():
-            self.classes_header.grid()
-            self.classes_text.grid()
+            self.classes_table.grid()
         else:
-            self.classes_header.grid_remove()
-            self.classes_text.grid_remove()
+            self.classes_table.grid_remove()
             if self.classes_expanded:
                 self.toggle_classes()
 
+    # shows or hides the allowed strings and Copy Regex buttons
     def toggle_classes(self):
         self.classes_expanded = not self.classes_expanded
         self.classes_toggle.config(text="Expand ▾" if self.classes_expanded else "Expand ▸")
-        self.fill_classes()
+        for widget in self.classes_extra:
+            if self.classes_expanded:
+                widget.grid()
+            else:
+                widget.grid_remove()
         self.fit_home()
 
-    # fills the class table, tab-separated: name and letter, plus what the letter becomes when expanded,
-    # and makes it just wide enough for its longest row
-    def fill_classes(self):
-        rows = [row if self.classes_expanded else row[:2] for row in CLASSES]
-        table_font = font.nametofont(self.classes_text.cget("font"))
-        if self.classes_expanded:
-            longest = CLASS_PATTERN_TAB + max(table_font.measure(pattern) for _, _, pattern in CLASSES)
-        else:
-            longest = CLASS_LETTER_TAB + max(table_font.measure(letter) for _, letter, _ in CLASSES)
-        self.classes_text.config(state="normal", width=-(-(longest + 8) // table_font.measure("0")))
-        self.classes_text.delete("1.0", "end")
-        self.classes_text.insert("end", "\n".join("\t".join(row) for row in rows))
-        self.classes_text.config(state="disabled")
+    # copies a class's regex to the clipboard, briefly showing "Copied" on its button
+    def copy_regex(self, button: tk.Button, pattern: str):
+        self.copy_text(pattern)
+        button.config(text="Copied")
+        button.after(800, lambda: button.winfo_exists() and button.config(text="Copy Regex"))
 
     # makes the window big enough for everything on the home screen, but no smaller than its usual size,
     # so it grows when the class table is expanded and shrinks back when it's folded up
