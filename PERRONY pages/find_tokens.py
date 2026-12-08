@@ -402,7 +402,9 @@ class App(tk.Tk):
         normal, bold = font.Font(size=16), font.Font(size=16, weight="bold")
         self.before_label = tk.Label(word_row, font=normal)
         self.before_label.pack(side="left")
-        self.word_label = tk.Label(word_row, font=bold)
+        self.word_label = tk.Label(word_row, font=bold, cursor="hand2")
+        # clicking the word copies it
+        self.word_label.bind("<Button-1>", lambda e: self.copy_text(self.word_label.cget("text")))
         self.word_label.pack(side="left", padx=5)
         self.after_label = tk.Label(word_row, font=normal)
         self.after_label.pack(side="left")
@@ -630,6 +632,10 @@ class App(tk.Tk):
         if widget == str(self.context_label) or widget.startswith(str(self.context_popup)):
             return
         self.hide_context()
+
+    def copy_text(self, text: str):
+        self.clipboard_clear()
+        self.clipboard_append(text)
 
     # copies a prediction to the clipboard, flashing it green to show it was copied
     def copy_prediction(self, text: str, label: tk.Label):
