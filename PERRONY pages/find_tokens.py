@@ -38,6 +38,7 @@ class FoundWord:
     end: float
     before: str
     after: str
+    line: int = 0  # index of the line it was found on, the same in stripped/ and raw/
 
 # identifies the word with the match, treating any whitespace (spaces, tabs, newlines) as a word boundary
 def identify_word(line: str, match) -> tuple[str, int]:
@@ -104,7 +105,7 @@ def matched_words(line: str, regex: str):
         match = re.search(regex, line)
 
 # adds matches in this line to the found set, stopping once it holds limit words
-def process_line(chapter: int, line: str, regex: str, found: list[FoundWord], exclude_propers: bool, allow_duplicates: bool, limit: int):
+def process_line(chapter: int, line_num: int, line: str, regex: str, found: list[FoundWord], exclude_propers: bool, allow_duplicates: bool, limit: int):
     for word in matched_words(line, regex):
         if len(found) >= limit:
             break
@@ -118,7 +119,7 @@ def process_line(chapter: int, line: str, regex: str, found: list[FoundWord], ex
                 start, end, _ = annotations[i]
                 before = " ".join(value for _, _, value in annotations[max(0, i - CONTEXT_WORDS):i])
                 after = " ".join(value for _, _, value in annotations[i + 1:i + 1 + CONTEXT_WORDS])
-                found_word = FoundWord(word, chapter, start, end, before, after)
+                found_word = FoundWord(word, chapter, start, end, before, after, line_num)
                 found.append(found_word)
 
 # adds the set of matches in this chapter to found words, stopping once it holds limit words
@@ -127,9 +128,11 @@ def process_chapter(num: int, regex: str, exclude_propers: bool, allow_duplicate
         return
     with open(f"stripped/chapter{num}.txt", "r", encoding="utf-8-sig") as f:
         line = f.readline()
+        line_num = 0
         while (line != "" and len(found_words) < limit):
-            process_line(num, line, regex, found_words, exclude_propers, allow_duplicates, limit)
+            process_line(num, line_num, line, regex, found_words, exclude_propers, allow_duplicates, limit)
             line = f.readline()
+            line_num += 1
 
 # returns the first limit matching words across every chapter
 # should_stop is checked before each chapter, and ends the search early if it returns True
@@ -154,6 +157,45 @@ def find_missing_chapter_words(regex: str, exclude_propers: bool, allow_duplicat
                         seen.add(word)
                         missing_words[num].append(word)
     return missing_words
+
+# returns this chapter's raw text (with punctuation) as a list of lines, cached after the first read
+@functools.cache
+def load_raw_lines(chapter: int) -> list[str]:
+    with open(f"raw/chapter{chapter}.txt", "r", encoding="utf-8-sig") as f:
+        return [line.strip() for line in f]
+
+# returns the raw line this word was found on, plus the lines before and after it if they aren't blank,
+# as (text, is_found_line) pairs
+def full_context(word: FoundWord) -> list[tuple[str, bool]]:
+    lines = load_raw_lines(word.chapter)
+    context = []
+    for i in (word.line - 1, word.line, word.line + 1):
+        if 0 <= i < len(lines) and (i == word.line or lines[i] != ""):
+            context.append((lines[i], i == word.line))
+    return context
+
+# a regex matching this stripped word in raw text, allowing punctuation inside it (l'ayet for layet, porta-lei for portalei)
+def raw_word_regex(word: str) -> str:
+    return r"[^\w\s]*".join(re.escape(c) for c in word)
+
+# finds the part of the raw text shown on the word screen (the words before, the word, the words after),
+# returning its (start, end) in text, or None
+# the found word has to be inside found_range, the span of the line it was found on
+# the eaf words don't always match the raw text (numbers are spelled differently, for one), so if the whole
+# phrase isn't there, context words are dropped from the ends until it is, down to just the word itself
+def shown_span(text: str, found_range: tuple[int, int], word: FoundWord) -> tuple[int, int] | None:
+    before, after = word.before.split(), word.after.split()
+    options = sorted(((b, a) for b in range(len(before) + 1) for a in range(len(after) + 1)),
+                     key=lambda option: (-(option[0] + option[1]), abs(option[0] - option[1])))
+    for b, a in options:
+        parts = [raw_word_regex(w) for w in before[len(before) - b:]]
+        parts.append(f"(?P<word>{raw_word_regex(word.word)})")
+        parts += [raw_word_regex(w) for w in after[:a]]
+        regex = r"(?<!\w)" + r"\W+".join(parts) + r"(?!\w)"
+        for match in re.finditer(regex, text, re.IGNORECASE):
+            if found_range[0] <= match.start("word") < found_range[1]:
+                return match.span()
+    return None
 
 # compiles g2p.foma into a binary at out_path and loads it
 def load_g2p(out_path: str) -> FST:
@@ -188,10 +230,15 @@ def extract_clip(word: FoundWord, buffer: float, out_path: str):
                     "-i", f"audios/chapter{word.chapter}.mp3", out_path], check=True)
 
 class App(tk.Tk):
-    def __init__(self, regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int):
+    def __init__(self, regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int, text_only: bool, allow_classes: bool):
         super().__init__()
         self.title("Find tokens")
-        self.geometry(f"{HOME_WIDTH}x{HOME_HEIGHT}")
+        # always give the window a position, centred on the mouse so it opens on the monitor in use:
+        # left to itself, WSLg can place new windows far off screen
+        pointer_x, pointer_y = self.winfo_pointerxy()
+        x = min(max(0, pointer_x - HOME_WIDTH // 2), self.winfo_screenwidth() - HOME_WIDTH)
+        y = min(max(0, pointer_y - HOME_HEIGHT // 2), self.winfo_screenheight() - HOME_HEIGHT)
+        self.geometry(f"{HOME_WIDTH}x{HOME_HEIGHT}+{x}+{y}")
         self.found_words = []
         self.index = 0
         self.buffer = buffer
@@ -208,7 +255,7 @@ class App(tk.Tk):
                 self.g2p = load_g2p(os.path.join(foma_dir, "g2p.fomabin"))
             except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
                 self.g2p = None
-        self.home =self.build_home(regex, exclude_propers, allow_duplicates, buffer, limit)
+        self.home =self.build_home(regex, exclude_propers, allow_duplicates, buffer, limit, text_only, allow_classes)
         self.word_screen = self.build_word_screen()
         self.home.pack(fill="both", expand=True)
         self.fit_home()
@@ -221,13 +268,13 @@ class App(tk.Tk):
         self.bind("<ISO_Left_Tab>", lambda e: self.hotkey(self.prev_button))
         self.bind("<Escape>", lambda e: self.hotkey(self.finish_button))
 
-    def build_home(self, regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int) -> tk.Frame:
+    def build_home(self, regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int, text_only: bool, allow_classes: bool) -> tk.Frame:
         frame = tk.Frame(self, padx=20, pady=20)
         self.regex_var = tk.StringVar(value=regex)
         self.include_propers_var = tk.BooleanVar(value=not exclude_propers)
         self.duplicates_var = tk.BooleanVar(value=allow_duplicates)
-        self.text_only_var = tk.BooleanVar(value=False)
-        self.classes_var = tk.BooleanVar(value=False)
+        self.text_only_var = tk.BooleanVar(value=text_only)
+        self.classes_var = tk.BooleanVar(value=allow_classes)
         self.buffer_var = tk.StringVar(value=str(buffer))
         self.limit_var = tk.StringVar(value=str(limit))
         tk.Label(frame, text="Regex").grid(row=0, column=0, sticky="w")
@@ -335,6 +382,21 @@ class App(tk.Tk):
         # predictions from g2p.foma, each one copied to the clipboard when clicked
         self.predictions_row = tk.Frame(self.word_content)
         self.predictions_row.pack()
+        # hovering shows the raw lines around the word in a popup
+        underlined = font.nametofont("TkDefaultFont").copy()
+        underlined.configure(underline=True)
+        self.context_label = tk.Label(self.word_content, text="Full Context", font=underlined)
+        self.context_label.pack()
+        # clicking it pins the popup open until somewhere outside the popup is clicked
+        self.context_label.bind("<Enter>", lambda e: self.context_popup is None and self.show_context())
+        self.context_label.bind("<Leave>", lambda e: self.context_pinned or self.hide_context())
+        self.context_label.bind("<Button-1>", lambda e: self.click_context())
+        self.bind_all("<Button-1>", self.click_anywhere, add="+")
+        # ctrl+a selects everything in a field, instead of Tk's default of moving to the start of the line
+        self.bind_class("Entry", "<Control-a>", self.select_all)
+        self.bind_class("Entry", "<Control-A>", self.select_all)
+        self.context_popup = None
+        self.context_pinned = False
         self.info_label = tk.Label(self.word_content)
         self.info_label.pack()
         self.play_button = tk.Button(self.word_content, text="▶ Play", command=self.play)
@@ -454,6 +516,94 @@ class App(tk.Tk):
             label.bind("<Button-1>", lambda e, text=prediction, label=label: self.copy_prediction(text, label))
             label.pack(side="left")
 
+    # opens a popup under the Full Context text with the raw lines around the current word, the line it was
+    # found on in black and the ones around it in grey, with the part shown on the word screen in bold
+    def show_context(self):
+        self.hide_context()
+        if not 0 <= self.index < len(self.found_words):
+            return
+        word = self.found_words[self.index]
+        # measure the wrapped text first, in a text box tucked out of sight inside the main window, so the popup
+        # window can be created at its final size and place (moving windows around off screen confuses WSLg)
+        measure = self.context_text_box(self, word)
+        width = measure.winfo_reqwidth()
+        measure.place(x=-10000, y=0, width=width, height=self.winfo_screenheight())
+        self.update_idletasks()
+        measure.tk.call(measure._w, "sync")  # make sure every line has been measured
+        frame_size = 2 * (int(measure.cget("borderwidth")) + int(measure.cget("pady")))
+        height = measure.count("1.0", "end", "ypixels")[0] + frame_size
+        measure.destroy()
+        # keep the popup on screen
+        x = min(self.context_label.winfo_rootx(), self.winfo_screenwidth() - width)
+        y = self.context_label.winfo_rooty() + self.context_label.winfo_height() + 4
+        if y + height > self.winfo_screenheight():
+            y = max(0, self.context_label.winfo_rooty() - height - 4)
+        self.context_popup = popup = tk.Toplevel(self)
+        popup.overrideredirect(True)
+        popup.geometry(f"{width}x{height}+{max(0, x)}+{y}")
+        text_box = self.context_text_box(popup, word)
+        text_box.pack(fill="both", expand=True)
+
+    # a read-only text box holding the raw lines around this word, the line it was found on in black and the
+    # ones around it in grey, with the part shown on the word screen in bold
+    def context_text_box(self, parent: tk.Misc, word: FoundWord) -> tk.Text:
+        default = font.nametofont("TkDefaultFont")
+        text_box = tk.Text(parent, width=75, height=1, wrap="word", font=default, background="lightyellow",
+                           relief="solid", borderwidth=1, highlightthickness=0, padx=8, pady=6, takefocus=0,
+                           cursor="arrow")
+        bold = default.copy()
+        bold.configure(weight="bold")
+        text_box.tag_config("line", font=default, spacing3=6)
+        text_box.tag_config("around", foreground="grey40")
+        text_box.tag_config("bold", font=bold)
+        found_range = (0, 0)
+        joined = ""
+        for i, (line, is_found_line) in enumerate(full_context(word)):
+            if i:
+                text_box.insert("end", "\n", "line")
+                joined += "\n"
+            if is_found_line:
+                found_range = (len(joined), len(joined) + len(line))
+            text_box.insert("end", line, ("line",) if is_found_line else ("line", "around"))
+            joined += line
+        span = shown_span(joined, found_range, word)
+        if span is not None:
+            text_box.tag_add("bold", f"1.0 + {span[0]} chars", f"1.0 + {span[1]} chars")
+        text_box.config(state="disabled")
+        return text_box
+
+    def hide_context(self):
+        self.context_pinned = False
+        if self.context_popup is not None:
+            self.context_popup.destroy()
+            self.context_popup = None
+
+    def select_all(self, event):
+        event.widget.select_range(0, "end")
+        event.widget.icursor("end")
+        return "break"
+
+    # clicking Full Context pins the popup open, or closes it if it's already pinned
+    def click_context(self):
+        if self.context_pinned:
+            self.hide_context()
+            return
+        if self.context_popup is None:
+            self.show_context()
+        self.context_pinned = self.context_popup is not None
+        # the click brings the main window to the front, so put the popup back on top of it
+        if self.context_pinned:
+            self.after(1, lambda: self.context_popup is not None and self.context_popup.lift())
+
+    # a click anywhere except the popup or Full Context closes a pinned popup
+    def click_anywhere(self, event):
+        if not self.context_pinned or self.context_popup is None:
+            return
+        widget = str(event.widget)
+        if widget == str(self.context_label) or widget.startswith(str(self.context_popup)):
+            return
+        self.hide_context()
+
     # copies a prediction to the clipboard, flashing it green to show it was copied
     def copy_prediction(self, text: str, label: tk.Label):
         self.clipboard_clear()
@@ -465,6 +615,7 @@ class App(tk.Tk):
     # or the missing chapters screen after the last word
     def show_word(self):
         self.stop()
+        self.hide_context()
         self.prev_button.config(state="normal" if self.index > -1 else "disabled")
         self.next_button.config(state="normal" if self.index < len(self.found_words) else "disabled")
         if self.index == -1:
@@ -546,12 +697,13 @@ class App(tk.Tk):
 
     def finish(self):
         self.stop()
+        self.hide_context()
         self.word_screen.pack_forget()
         self.home.pack(fill="both", expand=True)
 
-def main(regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int):
+def main(regex: str, exclude_propers: bool, allow_duplicates: bool, buffer: float, limit: int, text_only: bool, allow_classes: bool):
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    App(regex, exclude_propers, allow_duplicates, buffer, limit).mainloop()
+    App(regex, exclude_propers, allow_duplicates, buffer, limit, text_only, allow_classes).mainloop()
 
 if __name__ == "__main__":
     regex = r'[^aeouàâäéèì]illi'
@@ -559,4 +711,6 @@ if __name__ == "__main__":
     allow_duplicates = False
     buffer = 0.5
     limit = 50
-    main(regex, exclude_propers, allow_duplicates, buffer, limit)
+    text_only = False
+    allow_classes = True
+    main(regex, exclude_propers, allow_duplicates, buffer, limit, text_only, allow_classes)
