@@ -9,6 +9,7 @@
 import os
 import subprocess
 from foma import FST
+from foma_apply import apply_down
 
 def build_arrs(filename: str):
     words = []
@@ -60,7 +61,7 @@ def extract_min(words, adriana, eliana, silas, fst: FST) -> str:
     line += '\t'
 
     if do_foma:
-        line += "".join(fst.apply_down(word.lower()))
+        line += "".join(apply_down(fst, word.lower()))
     
     return line + '\n'
 

@@ -1,6 +1,7 @@
 import os
 import subprocess
 from foma import FST
+from foma_apply import apply_down
 
 PAIRS = {'baillier': 'baʎe',
     'abbé': 'abe',
@@ -133,7 +134,7 @@ def main(verbose=False):
             value = [og_value.replace('ə', vowel) for vowel in VOWELS]
         else:
             value = og_value
-        results = [result for result in fst.apply_down(key)]
+        results = [result for result in apply_down(fst, key)]
         in_result = in_results(value, results)   
         if in_result and verbose:
             print(f"{key:10}\tCORRECT\t{og_value:10}\t{results}")

@@ -5,18 +5,18 @@ import pympi
 import os
 import subprocess
 from foma import FST
+from foma_apply import apply_down
 from choose_foma import choose
 
 # grapheme to phone
 def grapheme_to_phone(word: str, g2p: FST, p2p: FST) -> str:
-    phonemic = choose(list(g2p.apply_down(word)))
+    phonemic = choose(list(apply_down(g2p, word)))
     if phonemic != "":
-        return choose(list(p2p.apply_down(phonemic)))
+        return choose(list(apply_down(p2p, phonemic)))
     return ""
 
 # takes a single chapter and adds the ipa tier
 def foma_file(chapter: int):
-    FST.decode = lambda self, text: text.decode('utf-8-sig', errors='ignore')
     g2p = FST.load('g2p.fomabin')
     p2p = FST.load('p2p.fomabin')
 

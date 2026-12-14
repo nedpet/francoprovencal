@@ -2,6 +2,7 @@ import re
 import os
 import pympi
 from foma import FST
+from foma_apply import apply_down
 import functools
 import subprocess
 import tempfile
@@ -229,11 +230,11 @@ def predict(words: list[FoundWord], g2p: FST) -> list[list[str]]:
         phrase = " ".join(before + [word.word] + after).lower()
         length = len(phrase.split(" "))
         found = []
-        for out in g2p.apply_down(phrase):
+        for out in apply_down(g2p, phrase):
             parts = out.split(" ")
             found.append(parts[len(before)] if len(parts) == length else None)
         if None in found:
-            found = list(g2p.apply_down(word.word.lower()))
+            found = apply_down(g2p, word.word.lower())
         # keep each prediction once, in the order foma gave them
         predictions.append(list(dict.fromkeys(found)))
     return predictions

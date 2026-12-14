@@ -2,6 +2,7 @@
 # run foma_words(input_file, output_file)
 
 from foma import FST
+from foma_apply import apply_down
 import os
 import subprocess
 
@@ -33,7 +34,7 @@ def process_line(line: str, f: FST) -> str:
         elif word.isnumeric():
             new_line += " " + word
         else:
-            new_line += " " + "".join(f.apply_down(word))
+            new_line += " " + "".join(apply_down(f, word))
     return new_line.replace("+", " ") + "\n"
 
 def foma_words(input_file: str, output_file: str):

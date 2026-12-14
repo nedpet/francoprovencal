@@ -5,6 +5,7 @@
 import os
 import subprocess
 from foma import FST
+from foma_apply import apply_down
 from choose_foma import choose
 
 # takes a tws line and converts the transcription into ipa form
@@ -16,7 +17,7 @@ def foma_line(line: str, fst: FST) -> str:
         if words[i] == "":
             words.pop(i)
             continue
-        words[i] = choose(list(fst.apply_down(words[i])))
+        words[i] = choose(list(apply_down(fst, words[i])))
     line_lst[3] = " ".join(words)
     return "\t".join(line_lst) + "\n"
 

@@ -5,6 +5,7 @@ import os
 import subprocess
 import re
 from foma import FST
+from foma_apply import apply_down
 
 # checks if unexpected characters are in this line
 def process_line(line: str, d: dict[str, str]):
@@ -17,7 +18,7 @@ def process_line(line: str, d: dict[str, str]):
     for word in line_lst:
         if word == "" or not word.isascii():
             continue
-        results = list(fst.apply_down(word.lower()))
+        results = list(apply_down(fst, word.lower()))
         if results is None:
             continue
         word_ipa = results[0]
