@@ -52,6 +52,9 @@ define finalD       d -> 0 || _ WB ;
 # 'g' -> /ʒ/ before i, e
 define softG        g -> ʒ || _ highfrontV ;
 
+# 'g' -> /∅/ word-finally
+define finalG       g -> 0 || _ WB ;
+
 # 'gn' -> /ɲ/
 define GN           g n -> ɲ ;
 
@@ -74,8 +77,11 @@ define MM           m m -> m ;
 # 'nn' -> /n/
 define NN           n n -> n ;
 
-# 'ng' -> /n/ word-finally
-define finalNG      n g -> n || _ WB ;
+# 'p' -> /∅/ word-finally, sometimes
+define finalP       p (->) 0 || _ WB ;
+
+# 'p' -> /∅/ before t
+define PT           p -> 0 || _ t ;
 
 # 'ph' -> /f/
 define PH           p h -> f ;
@@ -329,7 +335,7 @@ define G2P ExMap .o. AVE .o. AVE2 .o. POUS .o. DIES .o. SSION .o. SION .o. TION 
     cedilleC .o. SS .o. SI .o. CI .o. softC .o. liaisonS .o. intervocalS .o. IERS .o. finalS .o. fixS .o. SU .o. 
     CH .o. LL .o.
     prevowelOU .o. OU .o. EI .o. 
-    finalNG .o.
+    finalG .o. finalP .o. PT .o.
     NN .o. AIN .o. IN .o. OEU .o.
     EU .o. UN .o. graveU .o. AU .o. regU .o. fixU .o. 
     OE .o. finalIE .o. IEILL .o. absorbIE .o. absorbIE2 .o. IERE .o. IER .o. ER .o. IR .o. RR .o. uvularR .o. 

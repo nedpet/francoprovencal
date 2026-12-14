@@ -15,7 +15,8 @@ PAIRS = {'baillier': 'baʎe',
     'quand': 'kan',
     'dous': 'du',
     'force': 'fɔʁsə',
-    'generala': 'ʒɛnɛʁalə',
+    'borg': 'bɔʁ',
+    'generala': 'ʒɛnɛʁala',
     'garda': 'gaʁda',
     'cougnu': 'kuɲy',
     'humen': 'ymɛn',
@@ -27,9 +28,8 @@ PAIRS = {'baillier': 'baʎe',
     'come': 'komə',
     'nei': 'nei',
     'tsanna': 'tsana',
-    'long': 'lɔn',
-    'meningite': 'menɛnʒitə',
-    'longa': 'lɔnga',
+    'trop': 'tʁo',
+    'capturer': 'katyʁe',
     'pouser': 'puʒe',
     'opposition': 'ɔpozisiɔn',
     'que': 'ke',
@@ -79,7 +79,6 @@ PAIRS = {'baillier': 'baʎe',
     'marier': 'maʁie',
     'sieye': 'ʃiejə',
     'ciel': 'ʃiɛl',
-    'atro': 'atʁə',
     'bons': 'bɔn',
     'lo': 'lo',
     'burò': 'byʁo',
@@ -114,8 +113,6 @@ PAIRS = {'baillier': 'baʎe',
     'version':'vɛʁʃɔn',
     'mission':'miʃɔn'}
 
-VOWELS = ['a', 'ɛ', 'ɔ', 'e', 'ø', 'o', 'u', 'i', 'y']
-
 def in_results(value, results):
     if isinstance(value, str):
         return value in results
@@ -131,7 +128,7 @@ def main(verbose=False):
     for key in PAIRS:
         og_value = PAIRS[key]
         if 'ə' in og_value:
-            value = [og_value.replace('ə', vowel) for vowel in VOWELS]
+            value = [og_value.replace('ə', e) for e in ['e', 'ɛ']]
         else:
             value = og_value
         results = [result for result in apply_down(fst, key)]
