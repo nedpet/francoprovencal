@@ -1,3 +1,7 @@
+# tool for efficiently finding words/audios in all chapters according to regex
+# for first use (or whenever content.txt is updated), run split_chapters.py to split content.txt into its chapters
+# after, simply run python find_tokens.py within the venv
+
 import re
 import os
 import pympi
