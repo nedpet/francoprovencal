@@ -121,7 +121,7 @@ define SI           s -> ʃ || WB _ i V ;
 define SU           s (->) ʃ || _ u ;
 
 # 's' -> /ʒ/ in the verb root pous-
-define POUS         s -> ʒ || WB p o u _ ;
+define POUS         s -> ʒ || WB p o u _ V ;
 
 # 'et' -> /ɛtː/ word-finally SOMETIMES
 define ET           t (->) T || e _ WB ;
